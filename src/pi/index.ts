@@ -10,13 +10,32 @@ export default function vibeHapticExtension(pi: ExtensionAPI): void {
   const config = loadConfigFromPaths(join(agentDir, 'vibe-haptic.json'), join(configDirName, 'vibe-haptic.json'))
   const engine = new HapticEngine(config)
   // sessionKind is a senpi addition absent from upstream pi's types
-  const isSubagent = isSubagentSession('sessionKind' in pi ? pi.sessionKind : undefined)
+  if (isSubagentSession('sessionKind' in pi ? pi.sessionKind : undefined)) return
 
-  pi.on('agent_end', (_event, ctx) => {
+  onUserRunEnd(pi, () => engine.triggerForEvent('stop'))
+}
+
+// omo wakes an idle session with `sendMessage({ triggerTurn })` when a background task finishes or a team
+// member reports; those runs start with `senpi-task.*` custom messages and end silently unless the person steers
+// into them (a user message, or senpi's `.` shortcut, which sends a `manual-continue` custom message).
+// A retry resumes with `agent.continue()` without new prompt messages: it keeps the classification of the run
+// it retries.
+export function onUserRunEnd(pi: Pick<ExtensionAPI, 'on'>, callback: () => void): void {
+  let taskWake = false
+
+  pi.on('agent_end', (event, ctx) => {
+    const firstReply = event.messages.findIndex((message) => message.role === 'assistant')
+    const prompt = firstReply === -1 ? event.messages : event.messages.slice(0, firstReply)
+    const promptCustomTypes = prompt.flatMap((message) => (message.role === 'custom' ? [message.customType] : []))
+    const steeredByUser = event.messages.some(
+      (message) => message.role === 'user' || (message.role === 'custom' && message.customType === 'manual-continue'),
+    )
+    if (steeredByUser) taskWake = false
+    else if (promptCustomTypes.length > 0) taskWake = promptCustomTypes.some((type) => type.startsWith('senpi-task'))
+    if (taskWake) return
     // Skip non-interactive runs (print/JSON mode), e.g. pi spawned as a subprocess
     if (!ctx.hasUI) return
-    if (isSubagent) return
-    engine.triggerForEvent('stop')
+    callback()
   })
 }
 
