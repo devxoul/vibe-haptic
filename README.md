@@ -45,7 +45,7 @@ Add to your `opencode.jsonc`:
 ```jsonc
 {
   "plugins": [
-    "vibe-haptic@1.2.3"
+    "vibe-haptic@1.2.4"
   ]
 }
 ```
